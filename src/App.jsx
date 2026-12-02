@@ -6,6 +6,98 @@ import {
   getDefaultDeparture,
 } from "./data/presets";
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
+}
+
+async function syncPushSubscription(profile) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return { ok: false, reason: "Push qoʻllab-quvvatlanmaydi" };
+  }
+
+  const vapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+  if (!vapidKey) {
+    return { ok: false, reason: "VITE_VAPID_PUBLIC_KEY topilmadi" };
+  }
+
+  if (!profile.departureAt) {
+    return { ok: false, reason: "Avval joʻnash vaqtini belgilang" };
+  }
+
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidKey),
+    });
+  }
+
+  const missingCritical = profile.items
+    .filter((i) => i.critical && !i.packed)
+    .map((i) => i.name);
+  const unpackedCount = profile.items.filter((i) => !i.packed).length;
+
+  const res = await fetch("/api/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      subscription: sub.toJSON(),
+      trip: {
+        id: profile.id,
+        label: profile.destination.trim() || profile.title,
+        departureAt: profile.departureAt,
+        missingCritical,
+        unpackedCount,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    return { ok: false, reason: "Serverga yuborishda xatolik" };
+  }
+
+  return { ok: true };
+}
+
+async function toggleNotification() {
+    if (activeProfile.notifyEnabled) {
+      updateActiveProfile((p) => ({ ...p, notifyEnabled: false }));
+      return;
+    }
+
+    let permission =
+      typeof Notification !== "undefined" ? Notification.permission : "denied";
+    if (permission === "default" && typeof Notification !== "undefined") {
+      permission = await Notification.requestPermission();
+    }
+
+    if (permission !== "granted") {
+      setInAppBanner(
+        "Bildirishnoma ruxsati berilmadi. Brauzer sozlamalaridan ruxsat bering."
+      );
+      return;
+    }
+
+    updateActiveProfile((p) => ({ ...p, notifyEnabled: true }));
+
+    try {
+      const synced = await syncPushSubscription(activeProfile);
+      if (synced.ok) {
+        setInAppBanner(
+          "30 daqiqalik Push eslatma yoqildi (lock screen'da ham ishlaydi)."
+        );
+      } else {
+        setInAppBanner(`Eslatma yoqildi, lekin push sinxronlanmadi: ${synced.reason}`);
+      }
+    } catch (_) {
+      setInAppBanner("Push obunani ulashda xatolik yuz berdi.");
+    }
+  }
+
 const STORAGE_KEY = "trip_readiness_pwa_v4";
 
 function formatCountdown(departureStr, now) {
@@ -101,6 +193,18 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   }, [store]);
+
+  useEffect(() => {
+    if (!activeProfile?.notifyEnabled || !activeProfile?.departureAt) return;
+    syncPushSubscription(activeProfile).catch(() => {});
+  }, [
+    activeProfile?.id,
+    activeProfile?.notifyEnabled,
+    activeProfile?.departureAt,
+    activeProfile?.destination,
+    activeProfile?.title,
+    activeProfile?.items,
+  ]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 10000);
@@ -265,13 +369,24 @@ export default function App() {
     updateActiveProfile((p) => ({ ...p, notifyEnabled: true }));
   }
 
-  function sendTestNotification() {
+function sendTestNotification() {
     const label = activeProfile.destination.trim() || activeProfile.title;
     const msg = `${label}: 30 daqiqa oldingi eslatma sinovi ishladi!`;
     setInAppBanner(msg);
     playAlertTone();
+
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      new Notification("Sinov eslatmasi", { body: msg, icon: "/icon.svg" });
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) =>
+            reg.showNotification("Sinov eslatmasi", {
+              body: msg,
+              icon: "/icon.svg",
+              vibrate: [200, 100, 200],
+            })
+          )
+          .catch(() => {});
+      }
     }
   }
 
