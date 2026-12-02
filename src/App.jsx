@@ -71,7 +71,12 @@ export default function App() {
     [store]
   );
 
-  // Yangi profil modali / formasi
+  // Yig'iladigan bo'limlar holati (mobil ekranda muhim joylar darhol ko'rinishi uchun)
+  const [tripDetailsOpen, setTripDetailsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+
+  // Yangi profil formasi
   const [showNewProfile, setShowNewProfile] = useState(false);
   const [profTitle, setProfTitle] = useState("");
   const [profDest, setProfDest] = useState("");
@@ -111,7 +116,7 @@ export default function App() {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
-  // Barcha yoqilgan profillar uchun 30 daqiqa oldin bildirishnoma tekshiruvi
+  // 30 daqiqa oldin bildirishnoma tekshiruvi
   useEffect(() => {
     const currentProfiles = storeRef.current.profiles;
     const thirtyMinsMs = 30 * 60 * 1000;
@@ -266,7 +271,7 @@ export default function App() {
     setInAppBanner(msg);
     playAlertTone();
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      new Notification("TripReady — Sinov", { body: msg, icon: "/icon.svg" });
+      new Notification("Sinov eslatmasi", { body: msg, icon: "/icon.svg" });
     }
   }
 
@@ -277,7 +282,6 @@ export default function App() {
     setInstallPrompt(null);
   }
 
-  // Filtratsiya + olinganlar pastga tushishi
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = activeProfile.items.filter((item) => {
@@ -371,7 +375,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `trip-readiness-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `safar-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -427,12 +431,21 @@ export default function App() {
     } catch (_) {}
   }
 
+  const activeFilterLabel =
+    filterMode === "unpacked"
+      ? `Olinmagan (${stats.unpackedCount})`
+      : filterMode === "critical"
+      ? `Muhim (${stats.criticalCount})`
+      : filterMode === "packed"
+      ? `Olingan (${activeProfile.items.length - stats.unpackedCount})`
+      : `Barchasi (${activeProfile.items.length})`;
+
   return (
     <main className="container">
       <header className="header">
         <div>
           <h1>Packing & Trip Readiness</h1>
-          <p className="subtitle">Safar profillari, maqsadlar va tayyorlik nazorati</p>
+          <p className="subtitle">Har bir safarga xotirjam va tayyor chiqing</p>
         </div>
         {installPrompt && (
           <button type="button" onClick={handleInstall} className="btn-install">
@@ -450,7 +463,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Safar profillari paneli */}
+      {/* 1. Safar profillari paneli */}
       <nav className="profiles-bar" aria-label="Safar profillari">
         {store.profiles.map((prof) => (
           <button
@@ -467,11 +480,11 @@ export default function App() {
           onClick={() => setShowNewProfile((v) => !v)}
           className="profile-tab add-tab"
         >
-          {showNewProfile ? "Yopish" : "+ Yangi profil"}
+          {showNewProfile ? "Yopish" : "+ Yangi"}
         </button>
       </nav>
 
-      {/* Yangi safar profili yaratish formasi */}
+      {/* Yangi safar profili (yig'iladigan) */}
       {showNewProfile && (
         <form className="card new-profile-card" onSubmit={handleCreateProfile}>
           <h2 className="section-title">Yangi safar profili</h2>
@@ -480,7 +493,7 @@ export default function App() {
               type="text"
               value={profTitle}
               onChange={(e) => setProfTitle(e.target.value)}
-              placeholder="Profil nomi (masalan: Juma — Ohangaron)"
+              placeholder="Profil nomi (masalan: Dam olish)"
               className="text-input"
               required
             />
@@ -488,12 +501,12 @@ export default function App() {
               type="text"
               value={profDest}
               onChange={(e) => setProfDest(e.target.value)}
-              placeholder="Manzil (masalan: Ohangaron)"
+              placeholder="Manzil (masalan: Samarqand)"
               className="text-input"
             />
           </div>
-          <p className="departure-label" style={{ marginTop: "10px" }}>
-            Safar maqsadlarini tanlang (buyumlar avtomatik qoʻshiladi):
+          <p className="field-label" style={{ marginTop: "10px" }}>
+            Safar maqsadlari (buyumlar avtomatik qoʻshiladi):
           </p>
           <div className="chips-wrap">
             {PURPOSE_OPTIONS.map((opt) => {
@@ -516,90 +529,7 @@ export default function App() {
         </form>
       )}
 
-      {/* Qayerga, qachon va 30 daqiqa oldin bildirishnoma */}
-      <section className="card departure-card">
-        <div className="departure-top">
-          <span className="departure-label">Manzil va joʻnash vaqti</span>
-          <div className="top-badges">
-            <span className={`countdown-badge ${departureInfo.urgent ? "is-urgent" : ""}`}>
-              {departureInfo.text}
-            </span>
-            {store.profiles.length > 1 && (
-              <button
-                type="button"
-                onClick={deleteActiveProfile}
-                className="del-prof-btn"
-                title="Ushbu profilni oʻchirish"
-              >
-                Profilni oʻchirish
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="two-cols">
-          <input
-            type="text"
-            value={activeProfile.destination}
-            onChange={(e) =>
-              updateActiveProfile((p) => ({ ...p, destination: e.target.value }))
-            }
-            placeholder="Qayerga boriladi..."
-            className="text-input"
-          />
-          <input
-            type="datetime-local"
-            value={activeProfile.departureAt}
-            onChange={(e) =>
-              updateActiveProfile((p) => ({
-                ...p,
-                departureAt: e.target.value,
-                notifiedForDeparture: "",
-              }))
-            }
-            className="datetime-input"
-          />
-        </div>
-
-        {/* Maqsadlarni profil ichida ham yoqish */}
-        <div className="purpose-section">
-          <span className="departure-label">Maqsadga koʻra tezkor buyumlar:</span>
-          <div className="chips-wrap">
-            {PURPOSE_OPTIONS.map((opt) => {
-              const selected = activeProfile.purposes.includes(opt.id);
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => toggleProfilePurpose(opt.id)}
-                  className={`purpose-chip ${selected ? "selected" : ""}`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="notify-row">
-          <button
-            type="button"
-            onClick={toggleNotification}
-            className={`notify-btn ${activeProfile.notifyEnabled ? "is-on" : ""}`}
-          >
-            {activeProfile.notifyEnabled
-              ? "🔔 30 daqiqa oldin eslatma: Yoqilgan"
-              : "🔕 30 daqiqa oldin eslatmani yoqish"}
-          </button>
-          {activeProfile.notifyEnabled && (
-            <button type="button" onClick={sendTestNotification} className="test-btn">
-              Sinash
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* Tayyorgarlik darajasi */}
+      {/* 2. MUHIM: Tayyorgarlik darajasi (doim ochiq) */}
       <section className="card score-card">
         <div className="score-header">
           <div>
@@ -610,7 +540,12 @@ export default function App() {
                 : "Barcha buyumlar olindi"}
             </span>
           </div>
-          <span className={`pill pill-${stats.statusTone}`}>{stats.statusText}</span>
+          <div className="score-right">
+            <span className={`pill pill-${stats.statusTone}`}>{stats.statusText}</span>
+            <span className={`countdown-badge ${departureInfo.urgent ? "is-urgent" : ""}`}>
+              {departureInfo.text}
+            </span>
+          </div>
         </div>
 
         <div className="progress-track">
@@ -628,7 +563,101 @@ export default function App() {
         )}
       </section>
 
-      {/* Yangi buyum qo'shish */}
+      {/* 3. YIG'ILADIGAN: Safar tafsilotlari (Manzil, vaqt, maqsadlar, eslatma) */}
+      <section className="card collapsible-card">
+        <button
+          type="button"
+          className="collapse-header"
+          onClick={() => setTripDetailsOpen((v) => !v)}
+          aria-expanded={tripDetailsOpen}
+        >
+          <div className="collapse-summary">
+            <span className="collapse-title">
+              📍 {activeProfile.destination.trim() || "Manzil kiritilmagan"}
+            </span>
+            <span className="collapse-meta">
+              {activeProfile.notifyEnabled ? "🔔 Eslatma yoqilgan" : "Vaqt va maqsadlar"}
+            </span>
+          </div>
+          <span className={`chevron ${tripDetailsOpen ? "is-open" : ""}`}>▾</span>
+        </button>
+
+        {tripDetailsOpen && (
+          <div className="collapse-body">
+            <div className="two-cols">
+              <input
+                type="text"
+                value={activeProfile.destination}
+                onChange={(e) =>
+                  updateActiveProfile((p) => ({ ...p, destination: e.target.value }))
+                }
+                placeholder="Qayerga boriladi..."
+                className="text-input"
+              />
+              <input
+                type="datetime-local"
+                value={activeProfile.departureAt}
+                onChange={(e) =>
+                  updateActiveProfile((p) => ({
+                    ...p,
+                    departureAt: e.target.value,
+                    notifiedForDeparture: "",
+                  }))
+                }
+                className="datetime-input"
+              />
+            </div>
+
+            <div className="purpose-section">
+              <span className="field-label">Maqsadga koʻra tezkor buyumlar:</span>
+              <div className="chips-wrap">
+                {PURPOSE_OPTIONS.map((opt) => {
+                  const selected = activeProfile.purposes.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleProfilePurpose(opt.id)}
+                      className={`purpose-chip ${selected ? "selected" : ""}`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="notify-row">
+              <button
+                type="button"
+                onClick={toggleNotification}
+                className={`notify-btn ${activeProfile.notifyEnabled ? "is-on" : ""}`}
+              >
+                {activeProfile.notifyEnabled
+                  ? "🔔 30 daqiqa oldin eslatma: Yoqilgan"
+                  : "🔕 30 daqiqa oldin eslatmani yoqish"}
+              </button>
+              {activeProfile.notifyEnabled && (
+                <button type="button" onClick={sendTestNotification} className="test-btn">
+                  Sinash
+                </button>
+              )}
+            </div>
+
+            {store.profiles.length > 1 && (
+              <button
+                type="button"
+                onClick={deleteActiveProfile}
+                className="del-prof-btn full-del-btn"
+              >
+                Ushbu profilni oʻchirish
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. MUHIM: Tezkor buyum qo'shish */}
       <form className="add-row" onSubmit={addItem}>
         <input
           type="text"
@@ -650,49 +679,69 @@ export default function App() {
         </button>
       </form>
 
-      {/* Filtratsiya va qidiruv */}
-      <section className="filter-panel" aria-label="Filtrlar">
-        <div className="filter-tabs">
-          <button
-            type="button"
-            onClick={() => setFilterMode("all")}
-            className={`filter-pill ${filterMode === "all" ? "active" : ""}`}
-          >
-            Barchasi ({activeProfile.items.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode("unpacked")}
-            className={`filter-pill ${filterMode === "unpacked" ? "active" : ""}`}
-          >
-            Olinmagan ({stats.unpackedCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode("critical")}
-            className={`filter-pill ${filterMode === "critical" ? "active" : ""}`}
-          >
-            Muhim ({stats.criticalCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode("packed")}
-            className={`filter-pill ${filterMode === "packed" ? "active" : ""}`}
-          >
-            Olingan ({activeProfile.items.length - stats.unpackedCount})
-          </button>
-        </div>
+      {/* 5. YIG'ILADIGAN: Filtrlar va qidiruv */}
+      <section className="card collapsible-card compact-card" aria-label="Filtrlar">
+        <button
+          type="button"
+          className="collapse-header"
+          onClick={() => setFiltersOpen((v) => !v)}
+          aria-expanded={filtersOpen}
+        >
+          <div className="collapse-summary">
+            <span className="collapse-title">🔍 Filtr va qidiruv</span>
+            <span className="collapse-meta">
+              {searchQuery ? `“${searchQuery}” · ` : ""}
+              {activeFilterLabel}
+            </span>
+          </div>
+          <span className={`chevron ${filtersOpen ? "is-open" : ""}`}>▾</span>
+        </button>
 
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Buyumlar ichidan qidirish..."
-          className="search-input"
-        />
+        {filtersOpen && (
+          <div className="collapse-body">
+            <div className="filter-tabs">
+              <button
+                type="button"
+                onClick={() => setFilterMode("all")}
+                className={`filter-pill ${filterMode === "all" ? "active" : ""}`}
+              >
+                Barchasi ({activeProfile.items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode("unpacked")}
+                className={`filter-pill ${filterMode === "unpacked" ? "active" : ""}`}
+              >
+                Olinmagan ({stats.unpackedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode("critical")}
+                className={`filter-pill ${filterMode === "critical" ? "active" : ""}`}
+              >
+                Muhim ({stats.criticalCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode("packed")}
+                className={`filter-pill ${filterMode === "packed" ? "active" : ""}`}
+              >
+                Olingan ({activeProfile.items.length - stats.unpackedCount})
+              </button>
+            </div>
+
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buyumlar ichidan qidirish..."
+              className="search-input"
+            />
+          </div>
+        )}
       </section>
 
-      {/* Buyumlar ro'yxati */}
+      {/* 6. MUHIM: Buyumlar ro'yxati */}
       <section className="list" aria-label="Buyumlar roʻyxati">
         {visibleItems.length === 0 ? (
           <div className="empty-state">Tanlangan filtr boʻyicha buyum topilmadi.</div>
@@ -739,31 +788,46 @@ export default function App() {
         )}
       </section>
 
-      {/* Pastki amallar va JSON zaxira */}
-      <footer className="footer-grid">
-        <button type="button" onClick={clearChecks} className="btn-secondary">
-          Belgilarni tozalash
-        </button>
-        <button type="button" onClick={shareChecklist} className="btn-secondary btn-share">
-          {shareFeedback || "Ulashish"}
-        </button>
-        <button type="button" onClick={exportJson} className="btn-secondary">
-          JSON Eksport
-        </button>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="btn-secondary"
-        >
-          JSON Import
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json"
-          onChange={importJson}
-          style={{ display: "none" }}
-        />
+      {/* 7. Asosiy ulashish va yig'iladigan qo'shimcha vositalar */}
+      <footer className="footer-stack">
+        <div className="footer-main-row">
+          <button type="button" onClick={shareChecklist} className="btn-secondary btn-share">
+            {shareFeedback || "📤 Roʻyxatni ulashish"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setToolsOpen((v) => !v)}
+            className="btn-secondary"
+            aria-expanded={toolsOpen}
+          >
+            {toolsOpen ? "Yopish ▴" : "⚙️ Zaxira va tozalash ▾"}
+          </button>
+        </div>
+
+        {toolsOpen && (
+          <div className="footer-tools-grid">
+            <button type="button" onClick={clearChecks} className="btn-secondary">
+              Belgilarni tozalash
+            </button>
+            <button type="button" onClick={exportJson} className="btn-secondary">
+              JSON Eksport
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-secondary full-span"
+            >
+              JSON Import (Zaxirani tiklash)
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              onChange={importJson}
+              style={{ display: "none" }}
+            />
+          </div>
+        )}
       </footer>
     </main>
   );
